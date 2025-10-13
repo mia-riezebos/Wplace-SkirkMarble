@@ -70,6 +70,9 @@ export default class TemplateManager {
     
     // Load wrong color settings from storage on initialization
     this.loadWrongColorSettings();
+
+    // Preview/Alignment mode: show full-size template pixels instead of 1x1 in 3x3
+    this.fullSizePreviewEnabled = this.getFullSizePreviewEnabled();
     
     // Template
     this.canvasTemplate = null; // Our canvas
@@ -81,6 +84,94 @@ export default class TemplateManager {
     this.templatesArray = []; // All Template instnaces currently loaded (Template)
     this.templatesJSON = null; // All templates currently loaded (JSON)
     this.templatesShouldBeDrawn = true; // Should ALL templates be drawn to the canvas?
+  }
+
+  /** Expands center pixels of each drawMult×drawMult block to fill the whole block
+   * This converts the 1x1-in-3x3 representation into solid 3x3 blocks per pixel when preview is enabled.
+   * @param {ImageData} imageData - The image data to mutate in-place
+   * @param {number} width - Image width
+   * @param {number} height - Image height
+   * @since 1.0.0
+   */
+  expandCenterPixelsToBlocks(imageData, width, height) {
+    const data = imageData.data;
+    const block = this.drawMult;
+    const centerOffset = Math.floor(block / 2);
+    // Iterate only center pixels and flood their color to the whole block
+    for (let y = centerOffset; y < height; y += block) {
+      for (let x = centerOffset; x < width; x += block) {
+        const ci = (y * width + x) * 4;
+        const ca = data[ci + 3];
+        if (ca === 0) {continue;}
+        const cr = data[ci];
+        const cg = data[ci + 1];
+        const cb = data[ci + 2];
+        for (let dy = -centerOffset; dy <= centerOffset; dy++) {
+          const yy = y + dy;
+          if (yy < 0 || yy >= height) {continue;}
+          for (let dx = -centerOffset; dx <= centerOffset; dx++) {
+            const xx = x + dx;
+            if (xx < 0 || xx >= width) {continue;}
+            const i = (yy * width + xx) * 4;
+            data[i] = cr;
+            data[i + 1] = cg;
+            data[i + 2] = cb;
+            data[i + 3] = ca;
+          }
+        }
+      }
+    }
+  }
+
+  /** Gets whether full-size preview is enabled
+   * @returns {boolean}
+   */
+  getFullSizePreviewEnabled() {
+    try {
+      let enabled = null;
+      if (typeof GM_getValue !== 'undefined') {
+        const saved = GM_getValue('bmFullSizePreview', null);
+        if (saved !== null) enabled = JSON.parse(saved);
+      }
+      if (enabled === null) {
+        const saved = localStorage.getItem('bmFullSizePreview');
+        if (saved !== null) enabled = JSON.parse(saved);
+      }
+      if (enabled !== null) return !!enabled;
+    } catch (_) {}
+    return false;
+  }
+
+  /** Saves whether full-size preview is enabled
+   * @param {boolean} enabled
+   */
+  saveFullSizePreviewEnabled(enabled) {
+    try {
+      const str = JSON.stringify(!!enabled);
+      if (typeof GM_setValue !== 'undefined') {
+        GM_setValue('bmFullSizePreview', str);
+      }
+      localStorage.setItem('bmFullSizePreview', str);
+    } catch (_) {}
+  }
+
+  /** Sets full-size preview and triggers redraw
+   * @param {boolean} enabled
+   */
+  setFullSizePreviewEnabled(enabled) {
+    this.fullSizePreviewEnabled = !!enabled;
+    this.saveFullSizePreviewEnabled(this.fullSizePreviewEnabled);
+    // Invalidate tile cache so tiles are reprocessed with new visual mode
+    try {
+      import('./tileManager.js').then(tileManager => {
+        tileManager.invalidateCacheForSettingsChange();
+      });
+    } catch (_) {}
+    // Force redraw to apply immediately
+    try {
+      this.setTemplatesShouldBeDrawn(false);
+      setTimeout(() => this.setTemplatesShouldBeDrawn(true), 50);
+    } catch (_) {}
   }
 
   /** Retrieves the pixel art canvas.
@@ -656,7 +747,21 @@ export default class TemplateManager {
       if (!hasEnhancedColors && !hasDisabledColors) {
         // Fast path: Normal drawing without enhancement or color filtering
         debugLog(`Using fast path (no enhancements)`);
-        context.drawImage(template.bitmap, Number(template.pixelCoords[0]) * this.drawMult, Number(template.pixelCoords[1]) * this.drawMult);
+        if (this.fullSizePreviewEnabled) {
+          // Expand center pixels to blocks before drawing
+          const tempCanvas = document.createElement('canvas');
+          tempCanvas.width = template.bitmap.width;
+          tempCanvas.height = template.bitmap.height;
+          const tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true });
+          tempCtx.imageSmoothingEnabled = false;
+          tempCtx.drawImage(template.bitmap, 0, 0);
+          const img = tempCtx.getImageData(0, 0, tempCanvas.width, tempCanvas.height);
+          this.expandCenterPixelsToBlocks(img, tempCanvas.width, tempCanvas.height);
+          tempCtx.putImageData(img, 0, 0);
+          context.drawImage(tempCanvas, Number(template.pixelCoords[0]) * this.drawMult, Number(template.pixelCoords[1]) * this.drawMult);
+        } else {
+          context.drawImage(template.bitmap, Number(template.pixelCoords[0]) * this.drawMult, Number(template.pixelCoords[1]) * this.drawMult);
+        }
         
 
       } else {
@@ -1000,6 +1105,13 @@ export default class TemplateManager {
         
         // Put the processed image data back
         tempCtx.putImageData(imageData, 0, 0);
+        
+        // Optionally expand center pixels to full blocks for preview
+        if (this.fullSizePreviewEnabled) {
+          const img2 = tempCtx.getImageData(0, 0, tempCanvas.width, tempCanvas.height);
+          this.expandCenterPixelsToBlocks(img2, tempCanvas.width, tempCanvas.height);
+          tempCtx.putImageData(img2, 0, 0);
+        }
         
         // Draw the processed template
         context.drawImage(tempCanvas, Number(template.pixelCoords[0]) * this.drawMult, Number(template.pixelCoords[1]) * this.drawMult);
