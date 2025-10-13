@@ -138,6 +138,23 @@ export async function buildOverlayMain({ templateManager, apiManager, version, u
             .addInput({'id': 'bm-input-px', 'type': 'number', 'placeholder': 'Pixel X', 'style': 'padding: 10px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 6px; background: rgba(255, 255, 255, 0.1); color: white; font-size: 13px;'}).buildElement()
             .addInput({'id': 'bm-input-py', 'type': 'number', 'placeholder': 'Pixel Y', 'style': 'padding: 10px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 6px; background: rgba(255, 255, 255, 0.1); color: white; font-size: 13px;'}).buildElement()
           .buildElement()
+          .addDiv({'id': 'bm-align-grid', 'style': 'grid-column: 1 / -1; width: 100%;', 'innerHTML': '<input type="hidden" id="bm-align-input" value="tl">\n<div style="font-size: 13px; color: #e0e0e0; opacity: 0.85; margin: 2px 0 8px 0;">Template Alignment</div>\n<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;align-items:center;">\n  <div class="bm-align-option" data-align="tl" title="Top-Left" style="display:flex;align-items:center;justify-content:center;width:100%;height:28px;border:1px solid rgba(255,255,255,0.2);border-radius:6px;cursor:pointer;user-select:none;">╔</div>\n  <div class="bm-align-option" data-align="tc" title="Top-Center" style="display:flex;align-items:center;justify-content:center;width:100%;height:28px;border:1px solid rgba(255,255,255,0.2);border-radius:6px;cursor:pointer;user-select:none;">╤</div>\n  <div class="bm-align-option" data-align="tr" title="Top-Right" style="display:flex;align-items:center;justify-content:center;width:100%;height:28px;border:1px solid rgba(255,255,255,0.2);border-radius:6px;cursor:pointer;user-select:none;">╗</div>\n  <div class="bm-align-option" data-align="cl" title="Center-Left" style="display:flex;align-items:center;justify-content:center;width:100%;height:28px;border:1px solid rgba(255,255,255,0.2);border-radius:6px;cursor:pointer;user-select:none;">╟</div>\n  <div class="bm-align-option" data-align="c" title="Center" style="display:flex;align-items:center;justify-content:center;width:100%;height:28px;border:1px solid rgba(255,255,255,0.2);border-radius:6px;cursor:pointer;user-select:none;">┼</div>\n  <div class="bm-align-option" data-align="cr" title="Center-Right" style="display:flex;align-items:center;justify-content:center;width:100%;height:28px;border:1px solid rgba(255,255,255,0.2);border-radius:6px;cursor:pointer;user-select:none;">╢</div>\n  <div class="bm-align-option" data-align="bl" title="Bottom-Left" style="display:flex;align-items:center;justify-content:center;width:100%;height:28px;border:1px solid rgba(255,255,255,0.2);border-radius:6px;cursor:pointer;user-select:none;">╚</div>\n  <div class="bm-align-option" data-align="bc" title="Bottom-Center" style="display:flex;align-items:center;justify-content:center;width:100%;height:28px;border:1px solid rgba(255,255,255,0.2);border-radius:6px;cursor:pointer;user-select:none;">╧</div>\n  <div class="bm-align-option" data-align="br" title="Bottom-Right" style="display:flex;align-items:center;justify-content:center;width:100%;height:28px;border:1px solid rgba(255,255,255,0.2);border-radius:6px;cursor:pointer;user-select:none;">╝</div>\n</div>'}, (instance, div) => {
+            const hidden = div.querySelector('#bm-align-input');
+            const options = div.querySelectorAll('.bm-align-option');
+            const setSelected = (el) => {
+              options.forEach(o => { o.style.background = 'rgba(255,255,255,0.05)'; o.style.boxShadow = 'none'; });
+              if (el) {
+                el.style.background = 'rgba(102, 126, 234, 0.35)';
+                el.style.boxShadow = '0 0 0 1px rgba(118, 75, 162, 0.6) inset';
+                hidden.value = el.dataset.align;
+              }
+            };
+            setSelected(div.querySelector('.bm-align-option[data-align="tl"]'));
+            div.addEventListener('click', (e) => {
+              const target = e.target?.closest?.('.bm-align-option');
+              if (target) setSelected(target);
+            });
+          }).buildElement()
         .buildElement()
 
         // Template management section
@@ -148,7 +165,7 @@ export async function buildOverlayMain({ templateManager, apiManager, version, u
             .addButton({'id': 'bm-button-upload', innerHTML: icons.createIcon + ' Upload', 'style': 'flex: 1; min-width: 100px; background: linear-gradient(135deg, #4CAF50, #45a049); color: white; border: none; padding: 10px 16px; border-radius: 6px; cursor: pointer; font-weight: 500; font-size: 13px; transition: all 0.2s ease;'}, (instance, button) => {
               button.onmouseover = () => button.style.transform = 'translateY(-1px)';
               button.onmouseout = () => button.style.transform = 'translateY(0)';
-              button.onclick = () => {
+              button.onclick = async () => {
                 const input = document.getElementById('bm-input-file');
                 const coordTlX = document.getElementById('bm-input-tx');
                 const coordTlY = document.getElementById('bm-input-ty');
@@ -165,10 +182,62 @@ export async function buildOverlayMain({ templateManager, apiManager, version, u
                   return;
                 }
 
+                const alignInput = document.getElementById('bm-align-input');
+                const alignMode = alignInput?.value || 'tl';
+                const tileSize = templateManager?.tileSize || 1000;
+
+                const anchorTileX = Number(coordTlX.value);
+                const anchorTileY = Number(coordTlY.value);
+                const anchorPixelX = Number(coordPxX.value);
+                const anchorPixelY = Number(coordPxY.value);
+
+                const anchorWorldX = anchorTileX * tileSize + anchorPixelX;
+                const anchorWorldY = anchorTileY * tileSize + anchorPixelY;
+
+                let imgWidth = 0, imgHeight = 0;
+                try {
+                  const bmp = await createImageBitmap(input.files[0]);
+                  imgWidth = bmp.width;
+                  imgHeight = bmp.height;
+                  bmp.close?.();
+                } catch (_) {
+                  imgWidth = 0;
+                  imgHeight = 0;
+                }
+
+                let tlWorldX = anchorWorldX;
+                let tlWorldY = anchorWorldY;
+                if (alignMode === 'tr') {
+                  tlWorldX = anchorWorldX - Math.max(imgWidth - 1, 0);
+                } else if (alignMode === 'bl') {
+                  tlWorldY = anchorWorldY - Math.max(imgHeight - 1, 0);
+                } else if (alignMode === 'br') {
+                  tlWorldX = anchorWorldX - Math.max(imgWidth - 1, 0);
+                  tlWorldY = anchorWorldY - Math.max(imgHeight - 1, 0);
+                } else if (alignMode === 'c') {
+                  tlWorldX = anchorWorldX - Math.floor(imgWidth / 2);
+                  tlWorldY = anchorWorldY - Math.floor(imgHeight / 2);
+                } else if (alignMode === 'tc') {
+                  tlWorldX = anchorWorldX - Math.floor(imgWidth / 2);
+                } else if (alignMode === 'cl') {
+                  tlWorldY = anchorWorldY - Math.floor(imgHeight / 2);
+                } else if (alignMode === 'cr') {
+                  tlWorldX = anchorWorldX - Math.max(imgWidth - 1, 0);
+                  tlWorldY = anchorWorldY - Math.floor(imgHeight / 2);
+                } else if (alignMode === 'bc') {
+                  tlWorldX = anchorWorldX - Math.floor(imgWidth / 2);
+                  tlWorldY = anchorWorldY - Math.max(imgHeight - 1, 0);
+                }
+
+                const tlTileX = Math.floor(tlWorldX / tileSize);
+                const tlTileY = Math.floor(tlWorldY / tileSize);
+                const tlPixelX = tlWorldX - tlTileX * tileSize;
+                const tlPixelY = tlWorldY - tlTileY * tileSize;
+
                 templateManager.createTemplate(
                   input.files[0], 
                   input.files[0]?.name.replace(/\.[^/.]+$/, ''), 
-                  [Number(coordTlX.value), Number(coordTlY.value), Number(coordPxX.value), Number(coordPxY.value)]
+                  [tlTileX, tlTileY, tlPixelX, tlPixelY]
                 );
 
                 setTimeout(() => updateMiniTracker(), 500);
